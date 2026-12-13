@@ -20,9 +20,10 @@ such as GitHub's runners). fetch() decodes them with reveal() (ADR confirmed tha
 (`rows_revealed`); `rows_hidden` and `movable_hidden` count what is still hidden after that (should be 0).
 
 Personal data (DPDP Act): records keep what links candidates to parties, firms, contracts, posts, cases and money totals. Voter-roll
-serial numbers, property addresses and survey numbers, bank account lines, private lenders' and borrowers' names, income-tax
-figures and family members' names (other than the S/o|D/o|W/o relative) are left out on purpose; the raw pages are in the
-private bucket.
+serial numbers, property addresses and survey numbers, bank account lines, private lenders' and borrowers' names, spouse's and
+dependents' income-tax figures and family members' names (other than the S/o|D/o|W/o relative) are left out on purpose; the raw
+pages are in the private bucket. The candidate's own and the HUF's ITR income (`itr`) is kept: it is the candidate's public
+disclosure and lets asset growth be compared with declared income.
 """
 import gzip
 import json
@@ -290,6 +291,21 @@ def totals_of(amounts):
     return (amounts or {}).get("total") or (amounts or {}).get("total_calculated") or {}
 
 
+ITR_RELATIONS = ("self", "huf")     # spouse's and dependents' incomes are left out (DPDP); the raw page keeps them
+FY_RS = re.compile(r"(\d{4})\s*-\s*(\d{4})\s*\*\*\s*Rs\s*([\d,]+)")
+
+
+def itr_years(relation, year_cell, income_cell):
+    """Total income shown in ITR per financial year: since 2019 the income cell lists every year ('2022 - 2023 ** Rs 4,41,04,620
+    ~ 4 Crore+ 2021 - 2022 ** ...'); 2014 pages have one year in the year cell. Years shown as 'None' are skipped."""
+    pairs = FY_RS.findall(income_cell)
+    if not pairs:
+        y = re.match(r"(\d{4})\s*-\s*(\d{4})", year_cell)
+        pairs = [(y.group(1), y.group(2), m.group(1))] if y and (m := re.search(r"Rs\s*([\d,]+)", income_cell)) else []
+    return [{"relation": relation, "financial_year": f"{a}-{b[2:]}", "total_income_rs": int(rs.replace(",", ""))}
+            for a, b, rs in pairs]
+
+
 def parse_candidate(page):
     """The kept fields of one affidavit page. Pure: test it on saved pages."""
     soup = BeautifulSoup(page, "html.parser")
@@ -331,12 +347,14 @@ def parse_candidate(page):
     movable, mcells = asset_table(soup, "movable_assets", MOVABLE)
     immovable, _ = asset_table(soup, "immovable_assets", IMMOVABLE)     # descriptions are addresses: amounts only
     liabilities, _ = asset_table(soup, "liabilities", LIABILITIES)      # descriptions are bank lines and lenders: amounts only
-    pan = {}
+    pan, itr = {}, []
     tax = soup.find("table", id="income_tax")
-    for tr in tax.find_all("tr")[1:] if tax else []:                    # PAN given Y/N only; the ITR income figures are left out
+    for tr in tax.find_all("tr")[1:] if tax else []:                    # PAN given Y/N, never the PAN itself
         tds = tr.find_all("td")
         if len(tds) >= 2 and text(tds[1]) in ("Y", "N"):
             pan[text(tds[0]).lower()] = text(tds[1])
+        if len(tds) >= 4 and text(tds[0]).lower() in ITR_RELATIONS:
+            itr += itr_years(text(tds[0]).lower(), text(tds[2]), text(tds[3]))
     holding = holdings(mcells)
     return {
         # the bracket after the constituency is the state on Lok Sabha pages, the district on assembly pages, and the rank on
@@ -355,6 +373,7 @@ def parse_candidate(page):
         "assets": totals.get("assets"), "liabilities": totals.get("liabilities"),
         "contracts": {k: v for k, v in contracts.items() if v},
         "pan_given": pan,
+        "itr": itr,
         "movable": {k: v for k, v in (movable or {}).items() if v and not k.startswith("total")},
         "movable_total": totals_of(movable),
         "movable_hidden": movable is None and hidden(page) > 0,          # the table is written by an obfuscated script

@@ -47,6 +47,17 @@ def test_cell_items_both_orders():
     assert myneta.cell_amount(new) == 3000
 
 
+def test_itr_years_both_layouts():
+    # 2019+ pages list every year in the income cell; 2014 pages have one year in the year cell; "None" years are skipped
+    cell = "2022 - 2023 ** Rs 4,41,04,620 ~ 4 Crore+ 2021 - 2022 ** Rs 0 ~ None ** Rs 0 ~"
+    assert myneta.itr_years("self", "2022 - 2023", cell) == [
+        {"relation": "self", "financial_year": "2022-23", "total_income_rs": 44104620},
+        {"relation": "self", "financial_year": "2021-22", "total_income_rs": 0}]
+    assert myneta.itr_years("huf", "2012 - 2013", "Rs 1,08,53,263 ~ 1 Crore+") == [
+        {"relation": "huf", "financial_year": "2012-13", "total_income_rs": 10853263}]
+    assert myneta.itr_years("self", "None", "Rs 0 ~") == [] and myneta.itr_years("self", "None", "None ** Rs 0 ~") == []
+
+
 def test_list_page():
     p = page("ls24_all.html")
     rows = myneta.parse_list(p)
@@ -125,7 +136,8 @@ def test_left_out_personal_data(name):
     """DPDP: voter-roll numbers, property addresses and survey numbers, bank lines, private lenders' names and ITR figures must
     not be in the record."""
     d = myneta.parse_candidate(page(name))
-    blob = str(d).lower()
+    assert {r["relation"] for r in d["itr"]} <= {"self", "huf"}     # spouse's and dependents' incomes stay out
+    blob = str({k: v for k, v in d.items() if k != "itr"}).lower()
     # generic markers of those sections, so this public file doesn't itself repeat anyone's details
     for s in ("serial no", "purchase cost", "total area", "unsecured loan", "bank od", "total income shown", "sy no", "survey",
               "income tax return", "branch", "savings account", "a/c"):

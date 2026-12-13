@@ -61,7 +61,8 @@ column order and found nothing on most pages.
 
 ## Personal data (DPDP)
 Left out of records: immovable descriptions (addresses, survey numbers, areas, purchase costs), liability descriptions (bank lines,
-lenders), deposit/vehicle/jewellery descriptions, private persons in loans given, ITR income figures and years (only PAN Y/N),
+lenders), deposit/vehicle/jewellery descriptions, private persons in loans given, spouse's and dependents' ITR income (PAN only as Y/N; the candidate's and the HUF's ITR
+income is kept as `itr` [{relation, financial_year, total_income_rs}]),
 and the names of donors in expense statements. Account, folio and policy numbers and anything after an address or account
 keyword are cut from the holdings that are kept. `test_left_out_personal_data` runs on all 8 saved affidavit pages, with generic
 markers only.
